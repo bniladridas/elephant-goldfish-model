@@ -218,6 +218,7 @@ def successful_reads(trace: list[dict]) -> set[pathlib.Path]:
 
 def run_codex(
     installed_plugin: InstalledPlugin, workspace: pathlib.Path, prompt: str,
+    *, extra_env: dict[str, str] | None = None,
 ) -> list[dict]:
     selector, name, source, _ = installed_plugin
     # Ignore unrelated MCP servers, hooks, and plugins from user config while
@@ -238,12 +239,13 @@ def run_codex(
         "-c", "model_reasoning_effort=\"medium\"",
         "-C", str(workspace), "-",
     ]
+    env = {**os.environ, **extra_env} if extra_env else None
     # Logs are outside the child workspace and prompts are sent over stdin.
     log = workspace.parent / (workspace.name + ".jsonl")
     with log.open("w") as stdout, log.with_suffix(".stderr").open("w") as stderr:
         result = subprocess.run(
             command, input=prompt, text=True, stdout=stdout, stderr=stderr,
-            timeout=1200,
+            env=env, timeout=1200,
         )
     assert result.returncode == 0, f"Codex failed; inspect {log} and its .stderr"
     events = [json.loads(line) for line in log.read_text().split("\n") if line.strip()]
@@ -327,6 +329,16 @@ are unavailable. Keep the fixture small and reviews concise.
     reads = successful_reads(trace)
     assert required_skill_reads <= reads, "Installed skills not read"
     assert root / "docs/codex.md" in reads, "Codex reference not read"
+    if (root / "resources/formats/resolver.md").is_file():
+        assert root / "resources/formats/resolver.md" in reads, (
+            "Format resolver not read"
+        )
+        assert root / "resources/formats/classic.md" in reads, (
+            "Classic Format Module not read"
+        )
+        assert root / "resources/formats/openspec.md" not in reads, (
+            "Unexpected OpenSpec Format Module read in classic repo"
+        )
     for name in ("concepts_brief.md", "design_draft.md", "docs/designs/line-count.md"):
         artifact = tmp_path / name
         assert artifact.is_file(), f"Missing workflow artifact: {name}"
